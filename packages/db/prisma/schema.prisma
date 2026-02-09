@@ -1,0 +1,215 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Task {
+  id          String   @id @default(cuid())
+  name        String
+  status      String   @default("pending") // pending, processing, completed, failed
+  priority    String   @default("normal")   // low, normal, high, critical
+  payload     Json?
+  result      Json?
+  error       String?
+  attempts    Int      @default(0)
+  maxAttempts Int      @default(3)
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([status])
+  @@index([priority])
+  @@index([createdAt])
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  sku         String   @unique
+  name        String
+  description String?
+  price       Float
+  quantity    Int      @default(0)
+  reserved    Int      @default(0)
+  location    String?
+  imageUrl    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orderLines OrderLine[]
+  pickItems PickItem[]
+  inventoryUnits InventoryUnit[]
+
+  @@index([sku])
+  @@index([quantity])
+}
+
+// =============================================================================
+// LOCATIONS
+// =============================================================================
+
+model Location {
+  id           String       @id @default(cuid())
+  name         String       @unique
+  barcode      String?      @unique
+  type         String       @default("GENERAL") // RECEIVING, STORAGE, PICKING, PACKING, SHIPPING, GENERAL
+  zone         String?
+  aisle        String?
+  rack         String?
+  shelf        String?
+  bin          String?
+  pickSequence Int?
+  isPickable   Boolean      @default(true)
+  active       Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  inventoryUnits InventoryUnit[]
+
+  @@index([barcode])
+  @@index([type])
+  @@index([zone, pickSequence])
+}
+
+// =============================================================================
+// INVENTORY UNITS
+// =============================================================================
+
+model InventoryUnit {
+  id           String   @id @default(cuid())
+  productId    String
+  locationId   String
+  quantity     Int      @default(0)
+  status       String   @default("AVAILABLE") // AVAILABLE, RESERVED, PICKED, DAMAGED, IN_TRANSIT, QUARANTINE
+  lotNumber    String?
+  expiryDate   DateTime?
+  unitCost     Float?
+  receivedAt   DateTime @default(now())
+  receivedFrom String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  product  Product  @relation(fields: [productId], references: [id])
+  location Location @relation(fields: [locationId], references: [id])
+
+  @@index([productId, status])
+  @@index([locationId])
+  @@index([lotNumber])
+}
+
+model Order {
+  id              String   @id @default(cuid())
+  orderNumber     String   @unique
+  shopifyOrderId  String?  @unique
+  status          String   @default("pending") // pending, processing, picked, packed, shipped, completed, cancelled
+  customerName    String
+  customerEmail   String?
+  shippingAddress String?
+  totalAmount     Float    @default(0)
+  priority        String   @default("normal")
+  notes           String?
+  processedAt     DateTime?
+  shippedAt       DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  shippingLabels ShippingLabel[]
+  pickList       PickList?
+  packingTask    PackingTask?
+  lines          OrderLine[]
+
+  @@index([status])
+  @@index([orderNumber])
+  @@index([shopifyOrderId])
+  @@index([createdAt])
+}
+
+model OrderLine {
+  id         String  @id @default(cuid())
+  orderId    String
+  productId  String
+  quantity   Int
+  price      Float
+  picked     Boolean @default(false)
+  matched    Boolean @default(true)
+  matchError String?
+
+  order   Order   @relation(fields: [orderId], references: [id])
+  product Product @relation(fields: [productId], references: [id])
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model Event {
+  id            String   @id @default(cuid())
+  type          String
+  payload       Json
+  correlationId String
+  processed     Boolean  @default(false)
+  processedAt   DateTime?
+  createdAt     DateTime @default(now())
+
+  @@index([type])
+  @@index([correlationId])
+  @@index([processed])
+}
+
+model PickList {
+  id          String     @id @default(uuid())
+  orderId     String     @unique
+  order       Order      @relation(fields: [orderId], references: [id])
+  status      String     @default("pending") // pending, in_progress, completed
+  items       PickItem[]
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+model PickItem {
+  id         String   @id @default(uuid())
+  pickListId String
+  pickList   PickList @relation(fields: [pickListId], references: [id])
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id])
+  quantity   Int
+  picked     Boolean  @default(false)
+  pickedAt   DateTime?
+  createdAt  DateTime @default(now())
+}
+
+model PackingTask {
+  id          String    @id @default(uuid())
+  orderId     String    @unique
+  order       Order     @relation(fields: [orderId], references: [id])
+  status      String    @default("pending") // pending, in_progress, verified, completed
+  weight      Float?
+  notes       String?
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model ShippingLabel {
+  id              String   @id @default(cuid())
+  orderId         String
+  carrier         String   // usps, ups, fedex
+  service         String   // ground, express, priority
+  trackingNumber  String   @unique
+  labelUrl        String?
+  rate            Float
+  estimatedDays   Int
+  createdAt       DateTime @default(now())
+
+    order Order @relation(fields: [orderId], references: [id])
+
+
+  @@index([orderId])
+  @@index([trackingNumber])
+}
